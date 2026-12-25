@@ -8,7 +8,7 @@ import hashlib,json,sys,time
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from fair_share_verify import BlockDynamics
-from component_scan import transport
+from component_scan import recorded_output, transport
 def normalize(p):
     if p == 0:
         return None, 0
@@ -73,6 +73,9 @@ def analyze(n):
 
 def main():
     scan=[json.loads(line) for line in Path(__file__).with_name('component_scan.jsonl').read_text().splitlines()]
+    # The report below advertises the complete recorded range, even for empty rows.
+    if sorted(row['n'] for row in scan) != list(range(25, 260)):
+        raise SystemExit('Expected one scan row per N=25..259. Run component_scan.py 25 259 first.')
     assert not any('prefix_degree4_tie_block' in row for row in scan), 'Unresolved scan prefix; increase moment depth'
     ns=sorted({2,7,10,13,23}|{r['n'] for r in scan if r['binary']})
     results=[];start=time.monotonic()
@@ -82,5 +85,6 @@ def main():
             'failures':[b for b in r['binary_components'] if not b['all_tie_phases_nonmonomial']]}),flush=True)
     payload={'date':'2026-11-26','scope':'All closed size-two components with second-moment ties for N=25..259, plus N=7,10,13,23 and the N=2 control; full-period parity test at every tie phase',
         'results':results}
-    Path(__file__).with_name('parity_components.json').write_text(json.dumps(payload, separators=(',', ':'), sort_keys=True)+'\n')
+    with recorded_output(Path(__file__).with_name('parity_components.json')) as stream:
+        stream.write(json.dumps(payload, separators=(',', ':'), sort_keys=True)+'\n')
 if __name__=='__main__':main()

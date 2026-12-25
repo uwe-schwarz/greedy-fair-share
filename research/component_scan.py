@@ -1,5 +1,9 @@
 """Search exact isolated binary components; no heuristic tie choices."""
+import argparse
+import os
+from contextlib import contextmanager
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from collections import defaultdict
 from fractions import Fraction
 from math import comb
@@ -7,6 +11,24 @@ import sys, json, time
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from fair_share_verify import BlockDynamics
+
+if not __debug__:
+    raise SystemExit('Exact checks require ordinary Python; do not use -O.')
+
+
+@contextmanager
+def recorded_output(path):
+    """Publish a complete report in one rename, leaving the old one on failure."""
+    path = path.resolve()
+    if path.exists() and (not path.is_file() or not os.access(path, os.W_OK)):
+        raise PermissionError(f'Cannot replace report: {path}')
+    with TemporaryDirectory(dir=path.parent, prefix=f'.{path.name}.') as directory:
+        pending = Path(directory) / path.name
+        with pending.open('w', encoding='utf-8') as stream:
+            yield stream
+        if path.exists():
+            pending.chmod(path.stat().st_mode & 0o777)
+        pending.replace(path)
 
 
 def base_cycle(n, cap=100000):
@@ -117,11 +139,19 @@ def scan(n):
 
 
 def main():
-    low=int(sys.argv[1]) if len(sys.argv)>1 else 25
-    high=int(sys.argv[2]) if len(sys.argv)>2 else 259
-    out=Path(sys.argv[3]) if len(sys.argv)>3 else Path(__file__).with_name('component_scan.jsonl')
+    recorded = Path(__file__).with_name('component_scan.jsonl')
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('low', nargs='?', type=int, default=25)
+    parser.add_argument('high', nargs='?', type=int, default=259)
+    parser.add_argument('output', nargs='?', type=Path, default=recorded)
+    args = parser.parse_args()
+    low, high, out = args.low, args.high, args.output
+    if high < low:
+        parser.error('high must be at least low')
     start=time.monotonic()
-    with out.open('w') as f:
+    # Keep streaming to custom destinations, including pipes.
+    output = recorded_output(out) if out.resolve() == recorded.resolve() else out.open('w')
+    with output as f:
         for n in range(low,high+1):
             r=scan(n);f.write(json.dumps(r)+'\n');f.flush()
             interesting=[b for b in r['binary'] if b.get('deciding_degree') in (4,'5+')]

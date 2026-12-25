@@ -152,6 +152,8 @@ def verify(certificate):
             growing += b > 0
         rows = dynamics.advance(rows, order)
 
+    # Release the phase table before allocating the word and prefix arrays.
+    del first
     return {
         "n": n,
         "certified_from_index": dynamics.width * start,
